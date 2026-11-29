@@ -7,6 +7,7 @@ using Spectre.Console;
 
 const string ImportFromFile = "Importera historisk data från fil";
 const string FetchFromApi = "Hämta live-data från API";
+const string ShowStatistics = "Visa väderstatistik";
 const string Exit = "Avsluta";
 
 const string DataFilePath = "weather_data.csv";
@@ -37,7 +38,7 @@ while (true)
     string choice = AnsiConsole.Prompt(
         new SelectionPrompt<string>()
             .Title("[bold]Vad vill du göra?[/]")
-            .AddChoices(ImportFromFile, FetchFromApi, Exit));
+            .AddChoices(ImportFromFile, FetchFromApi, ShowStatistics, Exit));
 
     if (choice == Exit)
         break;
@@ -49,6 +50,9 @@ while (true)
             break;
         case FetchFromApi:
             await FetchFromApiAsync();
+            break;
+        case ShowStatistics:
+            await ShowStatisticsAsync();
             break;
     }
 
@@ -127,6 +131,75 @@ async Task FetchFromApiAsync()
     catch (Exception ex)
     {
         ShowError($"Hämtningen misslyckades: {ex.Message}");
+    }
+}
+
+async Task ShowStatisticsAsync()
+{
+    try
+    {
+        List<string> stations = await repository.GetStationNamesAsync();
+        if (stations.Count == 0)
+        {
+            AnsiConsole.MarkupLine("[yellow]Databasen är tom. Importera data eller hämta från API:et först.[/]");
+            return;
+        }
+
+        var stationTable = new Table()
+            .Border(TableBorder.Rounded)
+            .Title("[bold]Mätstationer[/]")
+            .AddColumn("Station");
+
+        foreach (string station in stations)
+            stationTable.AddRow(Markup.Escape(station));
+
+        AnsiConsole.Write(stationTable);
+
+        string selectedStation = AnsiConsole.Prompt(
+            new SelectionPrompt<string>()
+                .Title("Välj en [bold]mätstation[/]:")
+                .AddChoices(stations));
+
+        List<WeatherDataPoint> measurements = await repository.GetMeasurementsAsync(selectedStation);
+
+        var measurementTable = new Table()
+            .Border(TableBorder.Rounded)
+            .Title($"[bold]Mätningar – {Markup.Escape(selectedStation)}[/]")
+            .AddColumn("Tidpunkt")
+            .AddColumn(new TableColumn("Temperatur (°C)").RightAligned())
+            .AddColumn(new TableColumn("Luftfuktighet (%)").RightAligned())
+            .AddColumn("Källa");
+
+        foreach (WeatherDataPoint measurement in measurements)
+        {
+            measurementTable.AddRow(
+                measurement.Timestamp.ToString("yyyy-MM-dd HH:mm"),
+                measurement.Temperature.ToString("F1"),
+                measurement.Humidity.ToString("F1"),
+                Markup.Escape(measurement.DataSource));
+        }
+
+        AnsiConsole.Write(measurementTable);
+
+        TemperatureStatistics statistics = await repository.GetTemperatureStatisticsAsync(selectedStation);
+
+        var statisticsTable = new Table()
+            .Border(TableBorder.Double)
+            .Title($"[bold]Temperaturstatistik – {Markup.Escape(selectedStation)}[/]")
+            .AddColumn(new TableColumn("Högsta").Centered())
+            .AddColumn(new TableColumn("Lägsta").Centered())
+            .AddColumn(new TableColumn("Medel").Centered());
+
+        statisticsTable.AddRow(
+            $"[red]{statistics.Max:F1} °C[/]",
+            $"[blue]{statistics.Min:F1} °C[/]",
+            $"[green]{statistics.Average:F1} °C[/]");
+
+        AnsiConsole.Write(statisticsTable);
+    }
+    catch (Exception ex)
+    {
+        ShowError($"Kunde inte hämta statistik från databasen: {ex.Message}");
     }
 }
 

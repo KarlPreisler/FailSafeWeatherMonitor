@@ -22,4 +22,33 @@ public class WeatherRepository(WeatherDbContext _db)
 
         return newPoints.Count;
     }
+
+    public async Task<List<string>> GetStationNamesAsync()
+    {
+        return await _db.WeatherDataPoints
+            .Select(w => w.StationName)
+            .Distinct()
+            .OrderBy(name => name)
+            .ToListAsync();
+    }
+
+    public async Task<List<WeatherDataPoint>> GetMeasurementsAsync(string stationName)
+    {
+        return await _db.WeatherDataPoints
+            .AsNoTracking()
+            .Where(w => w.StationName == stationName)
+            .OrderBy(w => w.Timestamp)
+            .ToListAsync();
+    }
+
+    public async Task<TemperatureStatistics> GetTemperatureStatisticsAsync(string stationName)
+    {
+        var measurements = _db.WeatherDataPoints.Where(w => w.StationName == stationName);
+
+        double max = await measurements.MaxAsync(w => w.Temperature);
+        double min = await measurements.MinAsync(w => w.Temperature);
+        double average = await measurements.AverageAsync(w => w.Temperature);
+
+        return new TemperatureStatistics(max, min, average);
+    }
 }
